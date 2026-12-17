@@ -1,52 +1,84 @@
-import './fonts/ys-display/fonts.css'
-import './style.css'
+import './fonts/ys-display/fonts.css';
+import './style.css';
 
-import {data as sourceData} from "./data/dataset_1.js";
+import {initData} from './data.js';
+import {processFormData} from './lib/utils.js';
+import {initTable} from './components/table.js';
+import {initPagination} from './components/pagination.js';
+import {initSorting} from './components/sorting.js';
+import {initFiltering} from './components/filtering.js';
+import {initSearching} from './components/searching.js';
 
-import {initData} from "./data.js";
-import {processFormData} from "./lib/utils.js";
+const api = initData();
+let renderVersion = 0;
+let indexesRendered = false;
 
-import {initTable} from "./components/table.js";
-// @todo: подключение
-import {initPagination} from "./components/pagination.js";
-import {initSorting} from "./components/sorting.js";
-import {initFiltering} from "./components/filtering.js";
-import {initSearching} from "./components/searching.js";
-
-// Исходные данные используемые в render()
-const {data, ...indexes} = initData(sourceData);
-
-/**
- * Сбор и обработка полей из таблицы
- * @returns {Object}
- */
 function collectState() {
     const state = processFormData(new FormData(sampleTable.container));
-    const rowsPerPage = parseInt(state.rowsPerPage, 10);
-    const page = parseInt(state.page ?? 1, 10);
-    const total = [parseFloat(state.totalFrom), parseFloat(state.totalTo)];
-
     return {
         ...state,
-        rowsPerPage,
-        page,
-        total
+        rowsPerPage: Number(state.rowsPerPage),
+        page: Number(state.page ?? 1)
     };
 }
 
-/**
- * Перерисовка состояния таблицы при любых изменениях
- * @param {HTMLButtonElement?} action
- */
-function render(action) {
-    const state = collectState(); // состояние полей из таблицы
-    let result = [...data]; // копируем для последующего изменения
-    // @todo: использование
-    result = applySearching(result, state, action);
-    result = applyFiltering(result, state, action);
-    result = applySorting(result, state, action);
-    result = applyPagination(result, state, action);
-    sampleTable.render(result);
+async function render(action) {
+    const version = ++renderVersion;
+    const state = collectState();
+    if (action?.type === 'reset') {
+        for (const column of sortableColumns) {
+            column.dataset.value = 'none';
+        }
+    }
+
+    let query = applySearching({}, state);
+    query = applyFiltering(query, state, action);
+    if (sampleTable.filter.elements.searchByDate.validity.patternMismatch) {
+        sampleTable.container.removeAttribute('aria-busy');
+        status.textContent = 'Enter a date in YYYY-MM-DD format.';
+        return;
+    }
+    query = applySorting(query, state, action);
+    query = applyPagination(query, state, action);
+
+    status.textContent = 'Loading data…';
+    sampleTable.container.setAttribute('aria-busy', 'true');
+
+    try {
+        const [indexes, records] = await Promise.all([
+            api.getIndexes(),
+            api.getRecords(query)
+        ]);
+        if (version !== renderVersion) return;
+
+        let {total, items} = records;
+        const availablePage = Math.max(1, Math.ceil(total / query.limit));
+        if (query.page > availablePage) {
+            query = {...query, page: availablePage};
+            if (total) {
+                ({total, items} = await api.getRecords(query));
+                if (version !== renderVersion) return;
+            }
+        }
+
+        if (!indexesRendered) {
+            updateIndexes({searchBySeller: indexes.sellers});
+            indexesRendered = true;
+        }
+
+        updatePagination(total, query);
+        sampleTable.render(items);
+        status.textContent = items.length ? '' : 'No matching records.';
+    } catch (error) {
+        if (version !== renderVersion) return;
+        sampleTable.render([]);
+        updatePagination(0, {page: 1, limit: query.limit});
+        status.textContent = `Could not load data. ${error.message}. Try again or reload the page.`;
+    } finally {
+        if (version === renderVersion) {
+            sampleTable.container.removeAttribute('aria-busy');
+        }
+    }
 }
 
 const sampleTable = initTable({
@@ -56,29 +88,29 @@ const sampleTable = initTable({
     after: ['pagination']
 }, render);
 
-// @todo: инициализация
-const applySearching = initSearching('search');
-const applyFiltering = initFiltering(sampleTable.filter.elements, {
-    searchBySeller: indexes.sellers
-});
-const applySorting = initSorting([
+const sortableColumns = [
     sampleTable.header.elements.sortByDate,
     sampleTable.header.elements.sortByTotal
-]);
-const applyPagination = initPagination(
+];
+const applySearching = initSearching('search');
+const {applyFiltering, updateIndexes} = initFiltering(sampleTable.filter.elements);
+const applySorting = initSorting(sortableColumns);
+const {applyPagination, updatePagination} = initPagination(
     sampleTable.pagination.elements,
-    (el, page, isCurrent) => {
-        const input = el.querySelector('input');
-        const label = el.querySelector('span');
+    (element, page, isCurrent) => {
+        const input = element.querySelector('input');
         input.value = page;
         input.checked = isCurrent;
-        label.textContent = page;
-        el.setAttribute('aria-label', 'Goto page ' + page);
-        return el;
+        element.querySelector('span').textContent = page;
+        element.setAttribute('aria-label', 'Goto page ' + page);
+        return element;
     }
 );
 
 const appRoot = document.querySelector('#app');
-appRoot.appendChild(sampleTable.container);
+const status = document.createElement('p');
+status.setAttribute('role', 'status');
+appRoot.append(status, sampleTable.container);
+updatePagination(0, {page: 1, limit: collectState().rowsPerPage});
 
 render();

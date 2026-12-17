@@ -4,7 +4,7 @@ import {cloneTemplate} from "../lib/utils.js";
  * Инициализирует таблицу и вызывает коллбэк при любых изменениях и нажатиях на кнопки
  *
  * @param {Object} settings
- * @param {(action: HTMLButtonElement | undefined) => void} onAction
+ * @param {(action: HTMLButtonElement | Event | undefined) => void} onAction
  * @returns {{container: Node, elements: *, render: render}}
  */
 export function initTable(settings, onAction) {
@@ -21,12 +21,32 @@ export function initTable(settings, onAction) {
         root.container.append(root[subName].container);
     });
 
-    // @todo: #1.3 —  обработать события и вызвать onAction()
-    root.container.addEventListener('change', () => onAction());
-    root.container.addEventListener('reset', () => setTimeout(onAction));
+    let inputTimer;
+    const dispatch = (action) => {
+        clearTimeout(inputTimer);
+        onAction(action);
+    };
+
+    root.container.addEventListener('input', event => {
+        if (event.target.matches('input[type="text"]')) {
+            clearTimeout(inputTimer);
+            inputTimer = setTimeout(dispatch, 250);
+        }
+    });
+    root.container.addEventListener('change', () => dispatch());
+    root.container.addEventListener('reset', event => {
+        clearTimeout(inputTimer);
+        setTimeout(() => dispatch(event));
+    });
+    root.container.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && event.target.matches('input[type="text"]')) {
+            event.preventDefault();
+            dispatch();
+        }
+    });
     root.container.addEventListener('submit', event => {
         event.preventDefault();
-        onAction(event.submitter);
+        dispatch(event.submitter);
     });
 
     const render = (data) => {

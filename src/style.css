@@ -484,3 +484,6 @@ button.icon:hover,
         flex-direction: column;
     }
 }
+#app > [role="status"]:empty {
+    display: none;
+}

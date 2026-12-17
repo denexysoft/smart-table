@@ -50,7 +50,7 @@
     <div class="table-row filter-row" data-name="filter" role="rowgroup">
         <div class="table-column">
             <label class="filter-wrapper">
-                <input type="text" value="" class="input" placeholder="Search" name="date" data-name="searchByDate">
+                <input type="text" value="" class="input" placeholder="YYYY-MM-DD" name="date" data-name="searchByDate" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
                 <button type="submit" name="clear" data-field="date" class="icon" aria-label="Filter by date"></button>
             </label>
         </div>
@@ -70,9 +70,9 @@
         <div class="table-column">
             <div class="range-inputs">
                 <input type="text" class="input" placeholder="from" name="totalFrom" data-name="totalFrom"
-                       aria-label="Experience from">
+                       aria-label="Total from">
                 <input type="text" class="input" placeholder="to" name="totalTo" data-name="totalTo"
-                       aria-label="Experience to">
+                       aria-label="Total to">
             </div>
         </div>
     </div>
@@ -80,7 +80,7 @@
 
 <!-- Table template -->
 <template id="table">
-    <form name="table" class="table" style="--columns: 1fr 1fr 1fr 1fr" role="table" aria-label="Data table">
+    <form name="table" class="table" novalidate style="--columns: 1fr 1fr 1fr 1fr" role="table" aria-label="Data table">
         <!-- Header row -->
         <!-- Filter row -->
         <!-- Table content -->

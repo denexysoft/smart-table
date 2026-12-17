@@ -1,14 +1,63 @@
-import {makeIndex} from "./lib/utils.js";
+const baseUrl = 'https://webinars.webdev.education-services.ru/sp7-api';
 
-export function initData(sourceData) {
-    const sellers = makeIndex(sourceData.sellers, 'id', v => `${v.first_name} ${v.last_name}`);
-    const customers = makeIndex(sourceData.customers, 'id', v => `${v.first_name} ${v.last_name}`);
-    const data = sourceData.purchase_records.map(item => ({
-        id: item.receipt_id,
-        date: item.date,
-        seller: sellers[item.seller_id],
-        customer: customers[item.customer_id],
-        total: item.total_amount
-    }));
-    return {sellers, customers, data};
+async function fetchJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Request failed (HTTP ${response.status})`);
+    }
+    return response.json();
+}
+
+export function initData(apiUrl = baseUrl) {
+    let indexesRequest;
+    let lastRequest;
+
+    function getIndexes() {
+        indexesRequest ??= Promise.all([
+            fetchJson(`${apiUrl}/sellers`),
+            fetchJson(`${apiUrl}/customers`)
+        ]).then(([sellers, customers]) => ({sellers, customers}))
+            .catch(error => {
+                indexesRequest = undefined;
+                throw error;
+            });
+        return indexesRequest;
+    }
+
+    async function loadRecords(url) {
+        const [{sellers, customers}, {total, items}] = await Promise.all([
+            getIndexes(),
+            fetchJson(url)
+        ]);
+        return {
+            total,
+            items: items.map(item => ({
+                id: item.receipt_id,
+                date: item.date,
+                seller: sellers[item.seller_id] ?? item.seller_id,
+                customer: customers[item.customer_id] ?? item.customer_id,
+                total: item.total_amount
+            }))
+        };
+    }
+
+    function getRecords(query, isUpdated = false) {
+        const params = new URLSearchParams(query);
+        params.sort();
+        const key = params.toString();
+        if (!isUpdated && lastRequest?.key === key) {
+            return lastRequest.result;
+        }
+
+        const result = loadRecords(`${apiUrl}/records?${key}`).catch(error => {
+            if (lastRequest?.result === result) {
+                lastRequest = undefined;
+            }
+            throw error;
+        });
+        lastRequest = {key, result};
+        return result;
+    }
+
+    return {getIndexes, getRecords};
 }
